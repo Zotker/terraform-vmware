@@ -1,0 +1,67 @@
+default:
+  image:
+    name: hashicorp/terraform-vsphere:latest
+    entrypoint: [""]
+  tags:
+    - docker
+
+variables:
+  TF_DEPLOY_ENV:
+    description: "Пример: vsphere/vm_pools/1104"
+  TF_STATE_NAME:
+    description: "Пример: vsphere-vm-pools-1104"
+  TF_ACTION:
+    value: "apply"
+    description: "Выберите действие"
+    options:
+      - "apply"
+      - "destroy"
+
+  TF_ADDRESS: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}
+
+stages:
+  - plan
+  - apply
+  - destroy
+
+.prep:
+  before_script:
+    - cd ${TF_DEPLOY_ENV}
+    - |
+      terraform init \
+        -backend-config="address=${TF_ADDRESS}" \
+        -backend-config="lock_address=${TF_ADDRESS}/lock" \
+        -backend-config="unlock_address=${TF_ADDRESS}/lock" \
+        -backend-config="username=gitlab-ci-token" \
+        -backend-config="password=${CI_JOB_TOKEN}" \
+        -backend-config="lock_method=POST" \
+        -backend-config="unlock_method=DELETE"
+
+plan:
+  stage: plan
+  extends: .prep
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: manual
+  script:
+    - terraform plan
+
+apply:
+  stage: apply
+  extends: .prep
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "main" && $TF_ACTION == "apply"
+      when: manual
+  script:
+    - terraform apply -auto-approve
+  when: manual
+
+destroy:
+  stage: destroy
+  extends: .prep
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "main" && $TF_ACTION == "destroy"
+      when: manual
+  script:
+    - terraform destroy -auto-approve
+  when: manual
